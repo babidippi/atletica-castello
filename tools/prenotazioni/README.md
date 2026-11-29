@@ -65,12 +65,13 @@ L'ordine dei passi 4 e 5 conta: se la chiave segreta c'è ma il sito non mostra 
   con un lock, quindi anche due invii contemporanei non possono prendere lo stesso orario;
   chi arriva secondo vede un messaggio e la lista aggiornata degli orari liberi.
 - **Una prenotazione a persona**: dentro lo stesso lock il backend rifiuta la richiesta se il telefono
-  (solo cifre, senza +39) ha già una prenotazione.
+  (solo cifre, senza +39), o l'email quando è indicata, ha già una prenotazione.
   Così una sola persona non può occupare tutti i turni.
 - **Orari passati**: non si possono prenotare giorni od orari già iniziati (fuso orario `Europe/Rome`);
   la pagina li mostra barrati e il backend li rifiuta comunque.
-- **Niente email a chi prenota**: il modulo chiede solo il telefono.
-  La colonna "Email" del foglio resta (vuota per le nuove prenotazioni) per non spostare le altre colonne.
+- **Email facoltativa**: il telefono è obbligatorio, l'email no. Se chi prenota inserisce l'email riceve
+  un'email di conferma (risposte a `RISPONDI_A`); altrimenti vede la conferma solo sulla pagina.
+  Ogni prenotazione usa al massimo 2 email (conferma + avviso): con 18 turni si resta lontani dal limite.
 - **Avviso a chi organizza** (facoltativo): con `NOTIFICA_A` in `CONFIG` ogni prenotazione arriva anche per email
   a quell'indirizzo. Un account Gmail gratuito può inviare circa 100 email al giorno.
 - **Anti-spam**: il modulo ha un campo nascosto "trappola" che i bot compilano e le persone no.

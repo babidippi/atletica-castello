@@ -47,6 +47,8 @@
   .prn-hint { font-size: .9rem; opacity: .75; margin: .5rem 0 0; }
   .prn-form { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem 1rem; }
   .prn-form .prn-full { grid-column: 1 / -1; }
+  .prn-facoltativo { font-weight: 400; opacity: .75; }
+  .prn-aiuto { display: block; margin-top: .3rem; font-size: .82rem; line-height: 1.4; opacity: .8; }
   .prn-form label { display: block; font-weight: 600; font-size: .9rem; margin-bottom: .25rem; }
   .prn-form input[type=text], .prn-form input[type=email], .prn-form input[type=tel], .prn-form textarea {
     width: 100%; padding: .6rem .75rem; border-radius: .5rem; font-size: 1rem; color: inherit;
@@ -109,6 +111,7 @@
       <div><label for="{{ $id }}-nome">Nome *</label><input type="text" id="{{ $id }}-nome" name="nome" required autocomplete="given-name" maxlength="60"></div>
       <div><label for="{{ $id }}-cognome">Cognome *</label><input type="text" id="{{ $id }}-cognome" name="cognome" required autocomplete="family-name" maxlength="60"></div>
       <div><label for="{{ $id }}-telefono">Telefono *</label><input type="tel" id="{{ $id }}-telefono" name="telefono" required autocomplete="tel" maxlength="30"></div>
+      <div><label for="{{ $id }}-email">Email <span class="prn-facoltativo">(facoltativa)</span></label><input type="email" id="{{ $id }}-email" name="email" autocomplete="email" maxlength="120" aria-describedby="{{ $id }}-email-aiuto"><small id="{{ $id }}-email-aiuto" class="prn-aiuto">Se la inserisci ti mandiamo la conferma della prenotazione.</small></div>
       <div class="prn-full"><label for="{{ $id }}-note">Note</label><textarea id="{{ $id }}-note" name="note" rows="3" maxlength="500" placeholder="Es. numero di bambini, richieste particolari…"></textarea></div>
       <div class="prn-hp" aria-hidden="true"><label>Lascia vuoto<input type="text" name="sito" tabindex="-1" autocomplete="off"></label></div>
       <div class="prn-full"><label class="prn-check"><input type="checkbox" name="privacy" required>
@@ -251,7 +254,7 @@
     var dati = {
       action: "prenota", data: selGiorno, orario: selOra,
       nome: (fd.get("nome") || "").trim(), cognome: (fd.get("cognome") || "").trim(),
-      telefono: (fd.get("telefono") || "").trim(),
+      telefono: (fd.get("telefono") || "").trim(), email: (fd.get("email") || "").trim(),
       note: (fd.get("note") || "").trim(), privacy: !!fd.get("privacy"), sito: fd.get("sito") || "",
       captcha: fd.get("cf-turnstile-response") || ""
     };
@@ -259,6 +262,7 @@
     if (!selGiorno || !selOra) return mostraMsg("Scegli un giorno e un orario.");
     if (!dati.nome || !dati.cognome || !dati.telefono) return mostraMsg("Compila tutti i campi obbligatori (*).");
     if (!/^[+\d][\d\s./-]{5,}$/.test(dati.telefono)) return mostraMsg("Inserisci un numero di telefono valido.");
+    if (dati.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dati.email)) return mostraMsg("L'indirizzo email non è valido: correggilo o lascia il campo vuoto.");
     if (!dati.privacy) return mostraMsg("Per prenotare è necessario accettare l'informativa sulla privacy.");
     if (capBox && !dati.captcha) return mostraMsg("Attendi qualche secondo la verifica anti-robot (o completala qui sopra), poi premi di nuovo Prenota.");
 
@@ -268,7 +272,8 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (j && j.ok) {
-          esito.textContent = "✅ Prenotazione confermata per " + dataLunga(selGiorno) + " alle " + selOra + ".";
+          esito.textContent = "✅ Prenotazione confermata per " + dataLunga(selGiorno) + " alle " + selOra + "." +
+            (dati.email ? " Ti abbiamo inviato un'email di conferma a " + dati.email + "." : "");
           form.querySelectorAll("input, textarea").forEach(function (el) { if (el.type === "checkbox") el.checked = false; else el.value = ""; });
           occupati.push(selOra); selOra = null; riep.textContent = ""; msg.hidden = true;
           stepForm.hidden = true; esito.hidden = false; disegnaOrari();

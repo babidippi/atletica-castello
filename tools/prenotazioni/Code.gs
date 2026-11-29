@@ -9,7 +9,9 @@
  *   GET  ?action=config                     -> { ok: true, giorni: [...], fasce: [["10:00","13:00"], ...], durata: 20 }
  *   GET  ?action=occupati&data=AAAA-MM-GG  -> { ok: true, occupati: ["10:00", ...] }
  *   POST body JSON (Content-Type text/plain) {action:"prenota", data, orario, nome, cognome,
- *        telefono, note, privacy, sito, captcha}  -> { ok: true } | { ok: false, errore, occupati? }
+ *        telefono, email (facoltativa), note, privacy, sito, captcha}  -> { ok: true } | { ok: false, errore, occupati? }
+ *
+ * Email facoltativa: se chi prenota la inserisce riceve un'email di conferma.
  *
  * Anti-robot (facoltativo): se nelle proprietà dello script c'è TURNSTILE_SECRET, ogni prenotazione
  * deve avere un gettone Cloudflare Turnstile valido ("captcha"), verificato qui prima di salvare.
@@ -27,6 +29,10 @@ var CONFIG = {
   FASCE: [['10:00', '13:00'], ['14:00', '17:00']],
   DURATA_MINUTI: 20,
   MITTENTE: 'Società Atletica Castello',
+  LUOGO: 'Società Atletica Castello - Oasi Biancoverde, Via Reginaldo Giuliani 518, Firenze',
+  // indirizzo a cui arrivano le risposte alle email di conferma
+  RISPONDI_A: 'info@atleticacastello.it',
+  TELEFONO_INFO: '353 4937251',
   // email che riceve un avviso a ogni prenotazione (vuoto = nessun avviso)
   NOTIFICA_A: 'info@atleticacastello.it',
   // fuso orario usato per non accettare turni già iniziati
@@ -78,24 +84,30 @@ function doPost(e) {
   }
   try {
     var righe = righe_();
-    // una sola prenotazione per numero di telefono
-    var tel = normTel_(d.telefono);
-    var giaPrenotato = righe.some(function (r) { return normTel_(r[5]) === tel; });
+    // una sola prenotazione per numero di telefono (e per email, se indicata)
+    var tel = normTel_(d.telefono), email = normEmail_(d.email);
+    var giaPrenotato = righe.some(function (r) { return normTel_(r[5]) === tel || (email && normEmail_(r[4]) === email); });
     if (giaPrenotato) {
-      return json_({ ok: false, errore: 'Risulta già una prenotazione con questo numero di telefono.' });
+      return json_({ ok: false, errore: 'Risulta già una prenotazione con questo numero di telefono o questa email.' });
     }
     var presi = occupatiDa_(righe, d.data);
     if (presi.indexOf(d.orario) >= 0) {
       return json_({ ok: false, errore: 'Ci dispiace, l\'orario delle ' + d.orario + ' è appena stato prenotato. Scegline un altro.', occupati: presi });
     }
-    // la colonna Email resta nel foglio (vuota) per non spostare le colonne delle prenotazioni già fatte
     foglio_().appendRow([new Date(), "'" + d.data, "'" + d.orario, pulisci_(d.nome), pulisci_(d.cognome),
-      '', "'" + str_(d.telefono), pulisci_(d.note), 'Sì']);
+      pulisci_(d.email), "'" + str_(d.telefono), pulisci_(d.note), 'Sì']);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
 
+  if (str_(d.email)) {
+    try {
+      inviaConferma_(d);
+    } catch (err) {
+      console.error('Invio conferma fallito: ' + err);
+    }
+  }
   if (CONFIG.NOTIFICA_A) {
     try {
       notifica_(d);
@@ -121,9 +133,10 @@ function valida_(d) {
   if (d.data + ' ' + d.orario <= adesso_()) return 'Questo orario è già passato: scegline uno successivo.';
   if (!str_(d.nome) || !str_(d.cognome)) return 'Inserisci nome e cognome.';
   if (!/^[+\d][\d\s./-]{5,}$/.test(str_(d.telefono))) return 'Inserisci un numero di telefono valido.';
+  if (str_(d.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str_(d.email))) return 'L\'indirizzo email non è valido: correggilo o lascia il campo vuoto.';
   if (d.privacy !== true) return 'È necessario accettare l\'informativa sulla privacy.';
   if (str_(d.nome).length > 60 || str_(d.cognome).length > 60 ||
-      str_(d.telefono).length > 30 || str_(d.note).length > 500) return 'Alcuni campi sono troppo lunghi.';
+      str_(d.telefono).length > 30 || str_(d.email).length > 120 || str_(d.note).length > 500) return 'Alcuni campi sono troppo lunghi.';
   return null;
 }
 
@@ -150,6 +163,8 @@ function adesso_() {
 }
 
 
+function normEmail_(v) { return str_(v).replace(/^'/, '').replace(/\s+/g, '').toLowerCase(); }
+
 // solo cifre, senza prefisso internazionale italiano: "+39 333 123 4567" = "3331234567"
 function normTel_(v) {
   var t = str_(v).replace(/\D/g, '');
@@ -167,8 +182,31 @@ function notifica_(d) {
       'Quando: ' + quando + ' (turno di ' + CONFIG.DURATA_MINUTI + ' minuti)\n' +
       'Nome: ' + pulisci_(d.nome) + ' ' + pulisci_(d.cognome) + '\n' +
       'Telefono: ' + pulisci_(d.telefono) + '\n' +
+      (str_(d.email) ? 'Email: ' + str_(d.email) + '\n' : '') +
       (str_(d.note) ? 'Note: ' + pulisci_(d.note) + '\n' : ''),
     name: CONFIG.MITTENTE
+  });
+}
+
+/** Email di conferma a chi prenota (solo se ha indicato un indirizzo). */
+function inviaConferma_(d) {
+  var quando = dataLunga_(d.data) + ' alle ore ' + d.orario;
+  MailApp.sendEmail({
+    to: str_(d.email),
+    subject: 'Conferma prenotazione ' + CONFIG.TITOLO + ' - ' + quando,
+    body:
+      'Ciao ' + pulisci_(d.nome) + ',\n\n' +
+      'la tua prenotazione per il ' + CONFIG.TITOLO + ' è confermata!\n\n' +
+      'Quando: ' + quando + ' (turno di ' + CONFIG.DURATA_MINUTI + ' minuti)\n' +
+      'Dove: ' + CONFIG.LUOGO + '\n' +
+      'Nome: ' + pulisci_(d.nome) + ' ' + pulisci_(d.cognome) + '\n' +
+      'Telefono: ' + pulisci_(d.telefono) + '\n' +
+      (str_(d.note) ? 'Note: ' + pulisci_(d.note) + '\n' : '') +
+      '\nTi chiediamo di arrivare qualche minuto prima dell\'orario prenotato.\n' +
+      'Se non puoi più venire o per qualsiasi informazione rispondi a questa email o chiama il ' + CONFIG.TELEFONO_INFO + '.\n\n' +
+      'A presto e buone feste! 🎄\n' + CONFIG.MITTENTE,
+    name: CONFIG.MITTENTE,
+    replyTo: CONFIG.RISPONDI_A
   });
 }
 
