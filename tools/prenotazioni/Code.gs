@@ -1,40 +1,32 @@
 /**
+ * @OnlyCurrentDoc
+ *
  * Backend prenotazioni "Set fotografico di Natale" - Società Atletica Castello
  *
- * Google Apps Script collegato al file Google Sheets "natale2026_setfoto".
+ * Google Apps Script collegato al file Google Sheets "natale2026_setfoto"
+ * (creato da Estensioni > Apps Script dentro il file stesso).
  * Le prenotazioni vengono salvate nel foglio "Prenotazioni set fotografico".
  * Istruzioni di installazione: tools/prenotazioni/README.md
+ *
+ * Sicurezza: l'annotazione @OnlyCurrentDoc qui sopra limita lo script a QUESTO file.
+ * L'unico permesso richiesto è "vedere e modificare il foglio in cui è installato":
+ * niente email, niente accesso agli altri file, nessun collegamento a servizi esterni.
  *
  * API (Web App):
  *   GET  ?action=config                     -> { ok: true, giorni: [...], fasce: [["10:00","13:00"], ...], durata: 20 }
  *   GET  ?action=occupati&data=AAAA-MM-GG  -> { ok: true, occupati: ["10:00", ...] }
  *   POST body JSON (Content-Type text/plain) {action:"prenota", data, orario, nome, cognome,
- *        telefono, email (facoltativa), note, privacy, sito, captcha}  -> { ok: true } | { ok: false, errore, occupati? }
- *
- * Email facoltativa: se chi prenota la inserisce riceve un'email di conferma.
- *
- * Anti-robot (facoltativo): se nelle proprietà dello script c'è TURNSTILE_SECRET, ogni prenotazione
- * deve avere un gettone Cloudflare Turnstile valido ("captcha"), verificato qui prima di salvare.
+ *        telefono, email (facoltativa), note, privacy, sito}  -> { ok: true } | { ok: false, errore, occupati? }
  */
 
 // ---------------------------------------------------------------- configurazione
 var CONFIG = {
   NOME_FOGLIO: 'Prenotazioni set fotografico',
-  // ID del file natale2026_setfoto: lascialo vuoto se lo script è creato da
-  // Estensioni > Apps Script dentro il file stesso (script "collegato").
-  ID_FILE: '',
   TITOLO: 'Set fotografico di Natale',
   // giorni prenotabili, fasce orarie e durata: la pagina web li legge da qui (?action=config)
   GIORNI: ['2026-12-19'],
   FASCE: [['10:00', '13:00'], ['14:00', '17:00']],
   DURATA_MINUTI: 20,
-  MITTENTE: 'Società Atletica Castello',
-  LUOGO: 'Società Atletica Castello - Oasi Biancoverde, Via Reginaldo Giuliani 518, Firenze',
-  // indirizzo a cui arrivano le risposte alle email di conferma
-  RISPONDI_A: 'info@atleticacastello.it',
-  TELEFONO_INFO: '353 4937251',
-  // email che riceve un avviso a ogni prenotazione (vuoto = nessun avviso)
-  NOTIFICA_A: 'info@atleticacastello.it',
   // fuso orario usato per non accettare turni già iniziati
   FUSO_ORARIO: 'Europe/Rome'
 };
@@ -70,12 +62,6 @@ function doPost(e) {
   var errore = valida_(d);
   if (errore) return json_({ ok: false, errore: errore });
 
-  // verifica anti-robot (attiva solo se è impostata la chiave segreta nelle proprietà dello script)
-  var segreto = PropertiesService.getScriptProperties().getProperty('TURNSTILE_SECRET');
-  if (segreto && !verificaTurnstile_(segreto, d.captcha)) {
-    return json_({ ok: false, errore: 'Verifica anti-robot non riuscita: attendi qualche secondo e premi di nuovo Prenota.' });
-  }
-
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
@@ -99,21 +85,6 @@ function doPost(e) {
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
-  }
-
-  if (str_(d.email)) {
-    try {
-      inviaConferma_(d);
-    } catch (err) {
-      console.error('Invio conferma fallito: ' + err);
-    }
-  }
-  if (CONFIG.NOTIFICA_A) {
-    try {
-      notifica_(d);
-    } catch (err) {
-      console.error('Invio notifica fallito: ' + err);
-    }
   }
   return json_({ ok: true });
 }
@@ -162,7 +133,6 @@ function adesso_() {
   return Utilities.formatDate(new Date(), CONFIG.FUSO_ORARIO, 'yyyy-MM-dd HH:mm');
 }
 
-
 function normEmail_(v) { return str_(v).replace(/^'/, '').replace(/\s+/g, '').toLowerCase(); }
 
 // solo cifre, senza prefisso internazionale italiano: "+39 333 123 4567" = "3331234567"
@@ -172,64 +142,9 @@ function normTel_(v) {
   return t;
 }
 
-/** Avvisa chi organizza (CONFIG.NOTIFICA_A) di ogni nuova prenotazione. */
-function notifica_(d) {
-  var quando = dataLunga_(d.data) + ' alle ore ' + d.orario;
-  MailApp.sendEmail({
-    to: CONFIG.NOTIFICA_A,
-    subject: 'Nuova prenotazione ' + CONFIG.TITOLO + ': ' + quando,
-    body:
-      'Quando: ' + quando + ' (turno di ' + CONFIG.DURATA_MINUTI + ' minuti)\n' +
-      'Nome: ' + pulisci_(d.nome) + ' ' + pulisci_(d.cognome) + '\n' +
-      'Telefono: ' + pulisci_(d.telefono) + '\n' +
-      (str_(d.email) ? 'Email: ' + str_(d.email) + '\n' : '') +
-      (str_(d.note) ? 'Note: ' + pulisci_(d.note) + '\n' : ''),
-    name: CONFIG.MITTENTE
-  });
-}
-
-/** Email di conferma a chi prenota (solo se ha indicato un indirizzo). */
-function inviaConferma_(d) {
-  var quando = dataLunga_(d.data) + ' alle ore ' + d.orario;
-  MailApp.sendEmail({
-    to: str_(d.email),
-    subject: 'Conferma prenotazione ' + CONFIG.TITOLO + ' - ' + quando,
-    body:
-      'Ciao ' + pulisci_(d.nome) + ',\n\n' +
-      'la tua prenotazione per il ' + CONFIG.TITOLO + ' è confermata!\n\n' +
-      'Quando: ' + quando + ' (turno di ' + CONFIG.DURATA_MINUTI + ' minuti)\n' +
-      'Dove: ' + CONFIG.LUOGO + '\n' +
-      'Nome: ' + pulisci_(d.nome) + ' ' + pulisci_(d.cognome) + '\n' +
-      'Telefono: ' + pulisci_(d.telefono) + '\n' +
-      (str_(d.note) ? 'Note: ' + pulisci_(d.note) + '\n' : '') +
-      '\nTi chiediamo di arrivare qualche minuto prima dell\'orario prenotato.\n' +
-      'Se non puoi più venire o per qualsiasi informazione rispondi a questa email o chiama il ' + CONFIG.TELEFONO_INFO + '.\n\n' +
-      'A presto e buone feste! 🎄\n' + CONFIG.MITTENTE,
-    name: CONFIG.MITTENTE,
-    replyTo: CONFIG.RISPONDI_A
-  });
-}
-
 // ---------------------------------------------------------------- utilità
-function verificaTurnstile_(segreto, gettone) {
-  if (!gettone) return false;
-  try {
-    var r = UrlFetchApp.fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-      method: 'post',
-      payload: { secret: segreto, response: String(gettone) },
-      muteHttpExceptions: true
-    });
-    var j = JSON.parse(r.getContentText() || '{}');
-    if (!j.success) console.warn('Turnstile rifiutato: ' + JSON.stringify(j['error-codes'] || []));
-    return j.success === true;
-  } catch (err) {
-    console.error('Verifica Turnstile non riuscita: ' + err);
-    return false;
-  }
-}
-
 function foglio_() {
-  var ss = CONFIG.ID_FILE ? SpreadsheetApp.openById(CONFIG.ID_FILE) : SpreadsheetApp.getActiveSpreadsheet();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(CONFIG.NOME_FOGLIO);
   if (!sh) {
     sh = ss.insertSheet(CONFIG.NOME_FOGLIO);
@@ -256,16 +171,8 @@ function minuti_(h) { var p = h.split(':'); return parseInt(p[0], 10) * 60 + par
 
 function hhmm_(m) { var h = Math.floor(m / 60), mm = m % 60; return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm; }
 
-function dataLunga_(iso) {
-  var giorni = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
-  var mesi = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-  var p = iso.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]);
-  return giorni[d.getDay()] + ' ' + d.getDate() + ' ' + mesi[d.getMonth()] + ' ' + d.getFullYear();
-}
-
-/** Da eseguire una volta dall'editor: crea il foglio e chiede le autorizzazioni (fogli + email). */
+/** Da eseguire una volta dall'editor: crea il foglio e chiede l'unica autorizzazione (questo foglio). */
 function installa() {
   foglio_();
   console.log('Foglio pronto. Orari previsti: ' + orariPrevisti_().join(', '));
-  console.log('Email rimanenti oggi: ' + MailApp.getRemainingDailyQuota());
 }

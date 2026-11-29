@@ -12,11 +12,12 @@ Finché `scriptUrl` nel front matter della pagina è vuoto, il sito mostra
 1. Apri su Google Drive il file **natale2026_setfoto** (crealo se non esiste: un Foglio Google vuoto).
 2. Menu **Estensioni → Apps Script**.
 3. Cancella il contenuto di `Codice.gs`, incolla tutto il contenuto di [`Code.gs`](Code.gs) e salva (💾).
-   Controlla l'oggetto `CONFIG` in cima (giorni, orari e durata dei turni, eventuale `NOTIFICA_A`
-   per ricevere un avviso a ogni prenotazione).
+   Controlla l'oggetto `CONFIG` in cima (giorni, orari e durata dei turni).
 4. Nella barra in alto scegli la funzione **`installa`** e premi **Esegui**.
-   Google chiede le autorizzazioni (accesso al foglio e invio email a tuo nome): accettale
-   (se compare "App non verificata": *Avanzate → Vai al progetto*).
+   Google chiede **una sola** autorizzazione: *vedere e modificare il foglio in cui è installata l'app*.
+   Grazie all'annotazione `@OnlyCurrentDoc` lo script non può leggere gli altri tuoi file,
+   non invia email e non si collega a servizi esterni. Accetta
+   (se compare "App non verificata": *Avanzate → Vai al progetto*: è normale per gli script personali).
    Nel file comparirà il foglio **"Prenotazioni set fotografico"** con le intestazioni.
 5. **Esegui il deployment → Nuovo deployment** → tipo **App web**:
    - *Esegui come*: **Me**
@@ -35,27 +36,6 @@ Per verificare: aprendo `URL/exec?action=config` deve comparire la configurazion
 aprendo `URL/exec?action=occupati&data=2026-12-19` nel browser deve comparire
 `{"ok":true,"occupati":[]}`.
 
-## Anti-robot con Cloudflare Turnstile (facoltativo, ~10 minuti)
-
-Turnstile è un "captcha" gratuito e di solito invisibile: chi prenota non deve risolvere enigmi
-e non usa cookie di profilazione. Lo script verifica ogni prenotazione presso Cloudflare prima di salvarla.
-
-1. Crea un account gratuito su [dash.cloudflare.com](https://dash.cloudflare.com/) (non serve spostare il sito su Cloudflare).
-2. Menu **Turnstile → Aggiungi widget**: nome "Prenotazioni set fotografico", domini
-   `societaatleticacastello.it` e `www.societaatleticacastello.it` (aggiungi anche `localhost` per le prove),
-   modalità **Gestito (Managed)**. Ottieni due chiavi: **Site Key** (pubblica) e **Secret Key** (segreta).
-3. **Prima** aggiorna lo script: nell'editor di Apps Script incolla il nuovo [`Code.gs`](Code.gs), salva,
-   esegui di nuovo `installa` e accetta il permesso nuovo ("Connettiti a un servizio esterno", serve per chiamare Cloudflare).
-   Poi **Esegui il deployment → Gestisci deployment → ✏️ → Versione: Nuova versione → Esegui il deployment** (l'URL resta lo stesso).
-4. Metti la **Site Key** in `content/set-fotografico/index.md` (`turnstileSiteKey: "..."`) e pubblica il sito.
-5. Solo dopo che il sito pubblicato mostra la verifica, metti la **Secret Key** nello script:
-   **Impostazioni progetto (⚙️) → Proprietà dello script → Aggiungi proprietà**,
-   nome `TURNSTILE_SECRET`, valore = la Secret Key. Da quel momento le prenotazioni senza verifica valida vengono rifiutate.
-
-La Secret Key non va mai scritta nel codice né nel sito: resta solo nelle proprietà dello script.
-Per disattivare la verifica basta cancellare la proprietà `TURNSTILE_SECRET` (e svuotare `turnstileSiteKey`).
-L'ordine dei passi 4 e 5 conta: se la chiave segreta c'è ma il sito non mostra ancora la verifica, ogni prenotazione viene rifiutata.
-
 ## Come funziona
 
 - **Orari**: turni da 20 minuti, 10:00–13:00 e 14:00–17:00 (18 turni). Giorni, fasce e durata si
@@ -69,12 +49,14 @@ L'ordine dei passi 4 e 5 conta: se la chiave segreta c'è ma il sito non mostra 
   Così una sola persona non può occupare tutti i turni.
 - **Orari passati**: non si possono prenotare giorni od orari già iniziati (fuso orario `Europe/Rome`);
   la pagina li mostra barrati e il backend li rifiuta comunque.
-- **Email facoltativa**: il telefono è obbligatorio, l'email no. Se chi prenota inserisce l'email riceve
-  un'email di conferma (risposte a `RISPONDI_A`); altrimenti vede la conferma solo sulla pagina.
-  Ogni prenotazione usa al massimo 2 email (conferma + avviso): con 18 turni si resta lontani dal limite.
-- **Avviso a chi organizza** (facoltativo): con `NOTIFICA_A` in `CONFIG` ogni prenotazione arriva anche per email
-  a quell'indirizzo. Un account Gmail gratuito può inviare circa 100 email al giorno.
-- **Anti-spam**: il modulo ha un campo nascosto "trappola" che i bot compilano e le persone no.
+- **Email facoltativa**: il telefono è obbligatorio, l'email no; se c'è viene solo salvata nel foglio.
+  Lo script **non invia email**: chi prenota vede un messaggio di conferma sulla pagina, con giorno, orario e luogo.
+- **Avvisi a chi organizza**: senza dare permessi allo script, nel Foglio Google si può attivare
+  **Strumenti → Regole di notifica → "Sono state apportate modifiche"**: Google manda un'email
+  a ogni nuova prenotazione (subito o un riepilogo giornaliero).
+- **Anti-spam**: il modulo ha un campo nascosto "trappola" che i bot compilano e le persone no;
+  insieme al limite di una prenotazione per telefono basta per un evento di quartiere.
+  Se arrivassero prenotazioni false si cancellano le righe dal foglio.
 - **Annullare una prenotazione**: basta cancellare la riga dal foglio; l'orario torna libero subito e la persona può prenotare di nuovo.
 
 ## Modifiche successive al codice
